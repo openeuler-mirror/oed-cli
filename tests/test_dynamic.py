@@ -1112,6 +1112,93 @@ def test_main_dispatch_comprehensive(patched, monkeypatch, capsys):
     assert code == 3
 
 
+# ---------- reserved flags must not shadow declared parameters ----------
+
+
+# AtomGit content operations declare a path parameter literally named ``path``
+# (``/repos/{owner}/{repo}/contents/{path}``), which is what made the reserved
+# ``--path`` shadowing observable.
+CONTENTS_SPEC = {
+    "openapi": "3.0.3",
+    "info": {"title": "APIG_OPENEULER_AG", "version": "1.0.0", "description": ""},
+    "servers": [{"url": "https://apig.osinfra.cn"}],
+    "paths": {
+        "/v1/repos/{owner}/{repo}/contents/{path}": {
+            "get": {
+                "summary": "get contents",
+                "operationId": "getRepoContents",
+                "parameters": [
+                    {"in": "path", "name": "owner", "required": True,
+                     "schema": {"type": "string"}},
+                    {"in": "path", "name": "repo", "required": True,
+                     "schema": {"type": "string"}},
+                    {"in": "path", "name": "path", "required": True,
+                     "schema": {"type": "string"}},
+                ],
+                "responses": {"default": {"description": "ok"}},
+            }
+        },
+    },
+}
+
+
+def test_declared_path_parameter_is_not_dropped_as_a_reserved_flag(
+    patched, monkeypatch, capsys
+):
+    """``--path`` must reach the declared ``path`` parameter.
+
+    ``path`` used to sit in ``main._VALUE_FLAGS`` while no code path ever read
+    it, and the reserved check runs before per-parameter matching — so every
+    ``/contents/{path}`` operation advertised ``--path <value>`` in ``--help``
+    and then failed the call with ``missing_path_param``.
+    """
+
+    from oed_cli import main as oed_main
+    from oed_cli.dynamic import collect_operations
+    from oed_cli.main import _merge_params, _split_dispatch_argv
+
+    op = next(
+        o for o in collect_operations(CONTENTS_SPEC, "ag")
+        if o.operation_id == "getRepoContents"
+    )
+
+    raw_flags, bool_flags, help_requested, positional = _split_dispatch_argv(
+        ["--owner", "openeuler", "--repo", "oed-cli", "--path", "README.md"]
+    )
+    params, body, code = _merge_params(op, raw_flags)
+    assert (params["path"], body, code) == ("README.md", None, 0)
+    assert bool_flags == set() and not help_requested and positional == []
+
+    # An operation that does not declare ``path`` rejects the flag instead of
+    # accepting-and-dropping it the way an unused reserved name did.
+    code = oed_main.main(
+        ["pkgcontrib", "getSoftwarePackage", "--id", "1", "--path", "x", "--dry-run"]
+    )
+    out = capsys.readouterr()
+    assert code == 1 and "unknown_flag" in (out.out + out.err)
+
+    monkeypatch.setenv("OED_COMMUNITY", "openeuler")
+    monkeypatch.setattr(
+        oed_main, "fetch_service_spec", lambda svc, **_: CONTENTS_SPEC
+    )
+    assert (
+        oed_main.main(
+            ["pkgcontrib", "getRepoContents", "--owner", "openeuler",
+             "--repo", "oed-cli", "--path", "README.md", "--dry-run"]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "/v1/repos/openeuler/oed-cli/contents/README.md" in out
+    assert "{path}" not in out
+
+    # ``--help`` keeps advertising the flag — and it is now the flag that works.
+    assert oed_main.main(["pkgcontrib", "getRepoContents", "--help"]) == 0
+    help_out = capsys.readouterr().out
+    assert '"flag": "--path"' in help_out
+    assert "--path <value>" in help_out
+
+
 # ---------- --user-agent / OED_USER_AGENT override ----------
 
 

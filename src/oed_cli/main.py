@@ -115,7 +115,14 @@ DEFAULT_ALLOWLIST: frozenset[str] = frozenset(
 # Built-in control flags handled by the dispatcher itself. Everything
 # else is treated as a candidate per-parameter flag, validated later
 # against the resolved operation's declared parameters.
-_VALUE_FLAGS: frozenset[str] = frozenset({"params", "json", "path", "user-agent"})
+#
+# A name may only be reserved while the dispatcher actually reads it —
+# the reserved check runs before per-parameter matching, so a name nobody
+# consumes silently discards a declared parameter that shares it. ``path``
+# used to sit in this set with no reader anywhere, which is why the
+# ``--path`` advertised by ``--help`` for every ``/contents/{path}``
+# operation was dropped and the call failed with ``missing_path_param``.
+_VALUE_FLAGS: frozenset[str] = frozenset({"params", "json", "user-agent"})
 _BOOL_FLAGS: frozenset[str] = frozenset({"dry-run"})
 
 
