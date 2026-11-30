@@ -1414,7 +1414,7 @@ def test_dispatch_captures_set_cookie_from_backend(monkeypatch, patched, tmp_pat
 
 
 def test_dispatch_dry_run_includes_x_oed_headers(patched, monkeypatch, capsys):
-    """Authenticated dispatch emits plaintext x-oed-source / x-oed-target headers."""
+    """Authenticated dispatch emits plaintext x-source / x-target headers."""
 
     import json as json_mod
 
@@ -1436,15 +1436,37 @@ def test_dispatch_dry_run_includes_x_oed_headers(patched, monkeypatch, capsys):
     # goes on the wire) + plaintext identity/routing headers are emitted.
     assert headers["Authorization"] == "Bearer <stored>"
     assert "dispatch-tok" not in json_mod.dumps(payload)
-    assert headers["x-oed-source"] == "oed-cli"
-    assert headers["x-oed-target"] == "pkgcontrib"
+    assert headers["x-source"] == "oed-cli"
+    assert headers["x-target"] == "pkgcontrib"
+    assert headers["x-community"] == "openeuler"
 
     # No signed/encrypted header is sent anymore — the HMAC layer was removed.
     assert "x-secret-token" not in headers
 
 
+def test_dispatch_x_oed_community_follows_env(patched, monkeypatch, capsys):
+    """x-community mirrors OED_COMMUNITY so per-community backends (e.g.
+    the etherpad api-key map) can route on it."""
+
+    import json as json_mod
+
+    from oed_cli import main as oed_main
+
+    monkeypatch.setenv("OED_COMMUNITY", "she")
+    monkeypatch.setenv("OED_TOKEN", "dispatch-tok")
+
+    code = oed_main.main([
+        "pkgcontrib", "getSoftwarePackage",
+        "--id", "1", "--dry-run",
+    ])
+    assert code == 0, code
+
+    headers = json_mod.loads(capsys.readouterr().out)["request"]["headers"]
+    assert headers["x-community"] == "she"
+
+
 def test_dispatch_omits_x_oed_headers_when_no_token(patched, monkeypatch, capsys):
-    """Without a token, no x-oed-* headers are sent (public endpoints stay public)."""
+    """Without a token, no identity/routing headers are sent (public stay public)."""
 
     import json as _json
 
@@ -1462,6 +1484,7 @@ def test_dispatch_omits_x_oed_headers_when_no_token(patched, monkeypatch, capsys
 
     headers = _json.loads(capsys.readouterr().out)["request"]["headers"]
     assert "Authorization" not in headers
-    assert "x-oed-source" not in headers
-    assert "x-oed-target" not in headers
+    assert "x-source" not in headers
+    assert "x-target" not in headers
+    assert "x-community" not in headers
 

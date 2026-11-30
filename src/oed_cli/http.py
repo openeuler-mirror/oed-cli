@@ -107,14 +107,20 @@ def _headers(
         h["Authorization"] = f"Bearer {token}"
         # Plaintext identity/routing headers for the APIG frontend custom-auth
         # function (see ``context/custom-auth.py``). These are NOT a secret —
-        # they only declare the calling client (``source``) and the target
-        # service (``target``) so APIG can apply per-service header forwarding.
+        # they only declare the calling client (``source``), the target
+        # service (``target``) and the active community (``community``, which
+        # selects per-community backend credentials such as the etherpad api
+        # key map) so APIG can apply per-service header forwarding. Names are
+        # oed-agnostic so other community CLIs can share the same contract.
         # Real authorization comes from the Bearer token above + the
         # server-side role lookup; a signed/HMAC header was removed because a
         # secret baked into a distributed CLI cannot be kept secret.
+        # NOTE: ``current_community`` lives in ``discovery``, which imports
+        # this module — read the env directly instead of importing.
         if service_name:
-            h["x-oed-source"] = "oed-cli"
-            h["x-oed-target"] = service_name
+            h["x-source"] = "oed-cli"
+            h["x-target"] = service_name
+            h["x-community"] = os.environ.get("OED_COMMUNITY", "openeuler")
     if cookie:
         h["Cookie"] = cookie
     if extra:
@@ -174,10 +180,11 @@ def get_request(
     so caller-supplied ``Authorization`` / ``Cookie`` override the kwargs.
 
     ``service_name`` (when both ``token`` and ``service_name`` are set) emits
-    plaintext ``x-oed-source: oed-cli`` and ``x-oed-target: <service>``
-    headers — the APIG frontend custom-auth function reads them to pick
-    per-service header forwarding rules. They carry no secret; authorization
-    is done by the Bearer token plus a server-side role lookup.
+    plaintext ``x-source: oed-cli``, ``x-target: <service>`` and
+    ``x-community: <OED_COMMUNITY|openeuler>`` headers — the APIG frontend
+    custom-auth function reads them to pick per-service / per-community header
+    forwarding rules. They carry no secret; authorization is done by the Bearer
+    token plus a server-side role lookup.
     """
 
     method = method.upper()

@@ -223,14 +223,14 @@ def test_mask_echo_headers_redacts_authorization_and_cookie():
         "Authorization": "Bearer super-secret-bearer",
         "Cookie": "session-id=abc123; csrf=xyz",
         "User-Agent": "oed/0.3.0rc1",
-        "x-oed-source": "oed-cli",
+        "x-source": "oed-cli",
         "Content-Type": "application/json",
     })
     assert masked["Authorization"] == "Bearer <stored>"
     assert masked["Cookie"] == "<stored>"
     # Non-sensitive headers pass through untouched.
     assert masked["User-Agent"] == "oed/0.3.0rc1"
-    assert masked["x-oed-source"] == "oed-cli"
+    assert masked["x-source"] == "oed-cli"
     assert masked["Content-Type"] == "application/json"
     # The real secrets are gone.
     joined = " ".join(masked.values())
