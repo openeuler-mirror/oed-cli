@@ -1465,8 +1465,15 @@ def test_dispatch_x_oed_community_follows_env(patched, monkeypatch, capsys):
     assert headers["x-community"] == "she"
 
 
-def test_dispatch_omits_x_oed_headers_when_no_token(patched, monkeypatch, capsys):
-    """Without a token, no identity/routing headers are sent (public stay public)."""
+def test_dispatch_anonymous_still_emits_x_oed_headers(patched, monkeypatch, capsys):
+    """Anonymous service dispatch still emits identity/routing headers.
+
+    No Authorization (nothing stored), but x-source / x-target / x-community
+    go out: the gateway selects per-community backend credentials (e.g. the
+    pre-configured etherpad api-key map) from ``x-community`` even for
+    services that need no user token — without it anonymous ``etherpad
+    listPads`` returned 401.
+    """
 
     import json as _json
 
@@ -1484,7 +1491,31 @@ def test_dispatch_omits_x_oed_headers_when_no_token(patched, monkeypatch, capsys
 
     headers = _json.loads(capsys.readouterr().out)["request"]["headers"]
     assert "Authorization" not in headers
-    assert "x-source" not in headers
-    assert "x-target" not in headers
-    assert "x-community" not in headers
+    assert headers["x-source"] == "oed-cli"
+    assert headers["x-target"] == "pkgcontrib"
+    assert headers["x-community"] == "openeuler"
+
+
+def test_headers_emit_x_oed_only_for_named_services(monkeypatch):
+    """``_headers`` emits identity/routing headers whenever ``service_name``
+    is set (token or not); empty service_name (discovery / spec fetch —
+    public) stays header-free."""
+
+    from oed_cli.http import _headers
+
+    monkeypatch.setenv("OED_COMMUNITY", "openeuler")
+
+    # Anonymous service call: routing headers present, no Authorization.
+    anon = _headers(token=None, service_name="etherpad")
+    assert "Authorization" not in anon
+    assert anon["x-source"] == "oed-cli"
+    assert anon["x-target"] == "etherpad"
+    assert anon["x-community"] == "openeuler"
+
+    # Public (no service_name): no routing headers even with a token.
+    public = _headers(token="t", service_name="")
+    assert public["Authorization"] == "Bearer t"
+    assert "x-source" not in public
+    assert "x-target" not in public
+    assert "x-community" not in public
 

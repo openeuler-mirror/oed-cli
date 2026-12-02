@@ -105,22 +105,26 @@ def _headers(
     }
     if token:
         h["Authorization"] = f"Bearer {token}"
-        # Plaintext identity/routing headers for the APIG frontend custom-auth
-        # function (see ``context/custom-auth.py``). These are NOT a secret —
-        # they only declare the calling client (``source``), the target
-        # service (``target``) and the active community (``community``, which
-        # selects per-community backend credentials such as the etherpad api
-        # key map) so APIG can apply per-service header forwarding. Names are
-        # oed-agnostic so other community CLIs can share the same contract.
-        # Real authorization comes from the Bearer token above + the
-        # server-side role lookup; a signed/HMAC header was removed because a
-        # secret baked into a distributed CLI cannot be kept secret.
-        # NOTE: ``current_community`` lives in ``discovery``, which imports
-        # this module — read the env directly instead of importing.
-        if service_name:
-            h["x-source"] = "oed-cli"
-            h["x-target"] = service_name
-            h["x-community"] = os.environ.get("OED_COMMUNITY", "openeuler")
+    # Plaintext identity/routing headers for the APIG frontend custom-auth
+    # function (see ``context/custom-auth.py``). These are NOT a secret —
+    # they only declare the calling client (``source``), the target
+    # service (``target``) and the active community (``community``, which
+    # selects per-community backend credentials such as the etherpad api
+    # key map) so APIG can apply per-service header forwarding. Names are
+    # oed-agnostic so other community CLIs can share the same contract.
+    # Emitted for ALL service calls (token present or not): anonymous
+    # services like etherpad rely on ``x-community`` for the gateway to pick
+    # the pre-configured per-community api key — without it the gateway
+    # returns 401. Real authorization (when a token is sent) comes from the
+    # Bearer token + the server-side role lookup; a signed/HMAC header was
+    # removed because a secret baked into a distributed CLI cannot be kept
+    # secret. ``service_name`` empty = discovery / spec fetch — public.
+    # NOTE: ``current_community`` lives in ``discovery``, which imports
+    # this module — read the env directly instead of importing.
+    if service_name:
+        h["x-source"] = "oed-cli"
+        h["x-target"] = service_name
+        h["x-community"] = os.environ.get("OED_COMMUNITY", "openeuler")
     if cookie:
         h["Cookie"] = cookie
     if extra:

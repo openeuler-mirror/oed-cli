@@ -377,20 +377,24 @@ def call_operation(
     request_headers: dict[str, str] = {"User-Agent": user_agent, **api_headers}
     if token:
         request_headers["Authorization"] = f"Bearer {token}"
-        # Plaintext identity/routing headers for the APIG custom-auth flow.
-        # NOT a secret — ``source`` declares the calling client, ``target``
-        # tells APIG which per-service header rewrite to apply, and
-        # ``community`` selects the per-community backend credentials (e.g.
-        # the etherpad api key map). Names are deliberately oed-agnostic so
-        # other community CLIs can emit the same contract. Authorization is
-        # done by the Bearer token + server-side role lookup; the previous
-        # HMAC-signed ``x-secret-token`` was removed (a secret shipped in a
-        # distributed CLI cannot be kept secret). Only emitted when
-        # service_name is meaningful (empty = discovery / spec fetch — public).
-        if op.service_name:
-            request_headers["x-source"] = "oed-cli"
-            request_headers["x-target"] = op.service_name
-            request_headers["x-community"] = current_community()
+    # Plaintext identity/routing headers for the APIG custom-auth flow.
+    # NOT a secret — ``source`` declares the calling client, ``target``
+    # tells APIG which per-service header rewrite to apply, and
+    # ``community`` selects the per-community backend credentials (e.g.
+    # the etherpad api key map). Names are deliberately oed-agnostic so
+    # other community CLIs can emit the same contract. Emitted for ALL
+    # service calls (token present or not): anonymous services like
+    # etherpad rely on ``x-community`` for the gateway to pick the
+    # pre-configured per-community api key — without it the gateway
+    # returns 401. Authorization (when a token is sent) is done by the
+    # Bearer token + server-side role lookup; the previous HMAC-signed
+    # ``x-secret-token`` was removed (a secret shipped in a distributed
+    # CLI cannot be kept secret). Only emitted when service_name is
+    # meaningful (empty = discovery / spec fetch — public).
+    if op.service_name:
+        request_headers["x-source"] = "oed-cli"
+        request_headers["x-target"] = op.service_name
+        request_headers["x-community"] = current_community()
     if cookie:
         request_headers["Cookie"] = cookie
     if body is not None:
