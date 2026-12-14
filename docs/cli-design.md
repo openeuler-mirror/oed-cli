@@ -90,6 +90,7 @@ oed software-package-server listSoftwarePackages \
 > - **OS-native credential storage**（`_SecureStore`）：macOS Keychain / Windows DPAPI / Linux SecretService 可达时直接走 keystore，否则 `auth.json` 0600 fallback；`keyring>=24` 由 `pip install oed-cli` 自动拉；
 > - **Per-user service allow-list**：设备流登录后一次性拉 `/oneid/oidc/device/user-data`，存 `auth.json.allowlist`，后续每次 dispatch 只查本地，缺/空/类型异常 fail-open，非空命中外 `kind="service_blocked_by_allowlist"`；
 > - **HMAC 签名头移除**：CLI 二进制分发的对称密钥无法保密，`x-secret-token` HMAC 改为明文 `x-oed-source: oed-cli` + `x-oed-target: <service>` 身份/路由头；gateway custom-auth 直接从 Bearer JWT 解 username + 角色，不再依赖 CLI 端加密；
+> - **社区路由头 `x-community`**（多社区后端接入）：所有 service dispatch（带不带 token）都在 `x-source` / `x-target` 旁发出 `x-community: <current_community()>`（`OED_COMMUNITY` env，默认 `openeuler`）。APIG custom-auth 函数按它给多社区后端（etherpad per-community api-key 映射等）选对应凭证；值取自 env 而非 feed 的 `ServiceMeta.community`——`http._headers` 处 import `discovery` 会成环（discovery → http），故直接读环境变量。**头不能锁在 `if token:` 里**：etherpad 等服务无需用户登录、api key 预配置在网关侧，匿名调用全靠 `x-community` 让网关选 key，缺了网关直接 401。`service_name` 为空（discovery / spec 拉取，公开）仍不发。三个身份头命名不带 `oed` 前缀（v0.6.4 由 `x-oed-*` 改名），对多社区通用，其他社区 CLI 可复用同一契约；
 > - **spec fixture 对齐生产**：`software-package-server` → `pkgcontrib`（在线改名），operationId 不再带 `API_` 前缀，`test_dynamic` 全面对齐；
 > - **omapi 走生产域**：`omapi.osinfra.cn` 替换 `omapi.test.osinfra.cn`（omapi 已上线生产）。
 
@@ -171,7 +172,7 @@ oed-cli/
 - 强制带浏览器头：`User-Agent: oed/<version>`、`Accept: application/json, text/plain, */*`、`Accept-Language: zh-CN,zh;q=0.9,en;q=0.8`。
 - **不**带默认 `Referer`：openEuler APIG 在 `easysearch` 等端点上对 `Referer: https://api-gateway.osinfra.cn/` 返回 HTTP 401（实测 2026-07-28）；不带时 `/discovery/apis` 也仍能过 CloudWAF。调用方仍可通过 `headers={"Referer": ...}` 显式注入。
 - 默认 30s 超时、自动遵循重定向（`follow_redirects=True`）。
-- 暴露 `get_json()` / `request_json()` 与通用 `get_request(method, url, *, params, body, headers, timeout, user_agent, token, cookie, service_name)`（全 keyword-only），后者允许任意动词 + body。`token`/`cookie` 注入 `Authorization: Bearer <token>` / `Cookie: <cookie>` 副标头；`token` + `service_name` 同时存在时额外发明文身份/路由头 `x-oed-source: oed-cli` / `x-oed-target: <service>`（供 APIG custom-auth 做 per-service 头转发，非机密，见 §7「认证」行）。
+- 暴露 `get_json()` / `request_json()` 与通用 `get_request(method, url, *, params, body, headers, timeout, user_agent, token, cookie, service_name)`（全 keyword-only），后者允许任意动词 + body。`token`/`cookie` 注入 `Authorization: Bearer <token>` / `Cookie: <cookie>` 副标头；`service_name` 非空时（带不带 token 均发）额外发出明文身份/路由头 `x-source: oed-cli` / `x-target: <service>` / `x-community: <OED_COMMUNITY|openeuler>`（供 APIG custom-auth 做 per-service / per-community 头转发——community 用于多社区后端凭证路由，如 etherpad per-community api-key 映射；非机密，见 §7「认证」行）。`service_name` 空（discovery / spec 拉取）= 公开，不发身份头。
 - `_decode` 统一校验：5xx → `UpstreamError`；CloudWAF HTML 块 → `NetworkError(kind="waf_block")`；空 body 在 `spec_endpoint=True`（`get_json`）时 → `NotFoundError(kind="spec_missing")`，否则视为成功空 payload（`null`）。
 
 **`discovery.py`**
@@ -397,6 +398,7 @@ pytest
 | v0.6.1 | `auth.json` 平台原生加密：macOS Keychain / Windows DPAPI / Linux SecretService（`keyring>=24` 依赖），无 keystore 时回退 0600；`oed auth status` 增加 `backend` 字段 | ✅ 已发布 |
 | v0.6.2 | AtomGit（`ag`）PAT：`oed ag login/logout/status` + `ag` 请求自动注入 `access_token`（显式传参优先、回显掩码）；PAT 存储复用 `_SecureStore`（独立 keyring 条目），与 oneid 凭证隔离 | 部分落地（仅 `ag` 服务） |
 | v0.6.3 | 缓存防毒化（issue #22）：未来时间戳拒绝、base_url 仅 https、原子写缓存；`oed auth status` 的 `has_refresh_token` 从 MSAL cache 读取（修历史 bug） | ✅ 已发布 |
+| v0.6.4 | 身份/路由头改名通用化：`x-oed-source`/`x-oed-target` → `x-source`/`x-target`，并新增 `x-community: <OED_COMMUNITY|openeuler>`（三者同批发出）。命名去掉 `oed` 前缀对多社区通用，其他社区 CLI 可复用同一契约；APIG custom-auth 按 `x-target` 选 per-service 转发、按 `x-community` 选社区凭证（etherpad per-community api-key 映射）。后续修正：身份头不再锁在 `if token:` 内——所有 service dispatch（匿名或带 token）均发出，否则匿名服务（etherpad 无需用户登录、api key 预配置在网关）因网关选不到 key 直接 401 | ✅ 已实现 |
 | v1.0 | PyPI 首发 + 完整测试 + 跨平台 shell 补全 + 文档站 | 未开始 |
 
 > v0.2 解锁了**直接调用云服务**的核心承诺（`oed <service> <method> ...`）。

@@ -1501,7 +1501,7 @@ def test_dispatch_captures_set_cookie_from_backend(monkeypatch, patched, tmp_pat
 
 
 def test_dispatch_dry_run_includes_x_oed_headers(patched, monkeypatch, capsys):
-    """Authenticated dispatch emits plaintext x-oed-source / x-oed-target headers."""
+    """Authenticated dispatch emits plaintext x-source / x-target headers."""
 
     import json as json_mod
 
@@ -1523,15 +1523,44 @@ def test_dispatch_dry_run_includes_x_oed_headers(patched, monkeypatch, capsys):
     # goes on the wire) + plaintext identity/routing headers are emitted.
     assert headers["Authorization"] == "Bearer <stored>"
     assert "dispatch-tok" not in json_mod.dumps(payload)
-    assert headers["x-oed-source"] == "oed-cli"
-    assert headers["x-oed-target"] == "pkgcontrib"
+    assert headers["x-source"] == "oed-cli"
+    assert headers["x-target"] == "pkgcontrib"
+    assert headers["x-community"] == "openeuler"
 
     # No signed/encrypted header is sent anymore — the HMAC layer was removed.
     assert "x-secret-token" not in headers
 
 
-def test_dispatch_omits_x_oed_headers_when_no_token(patched, monkeypatch, capsys):
-    """Without a token, no x-oed-* headers are sent (public endpoints stay public)."""
+def test_dispatch_x_oed_community_follows_env(patched, monkeypatch, capsys):
+    """x-community mirrors OED_COMMUNITY so per-community backends (e.g.
+    the etherpad api-key map) can route on it."""
+
+    import json as json_mod
+
+    from oed_cli import main as oed_main
+
+    monkeypatch.setenv("OED_COMMUNITY", "she")
+    monkeypatch.setenv("OED_TOKEN", "dispatch-tok")
+
+    code = oed_main.main([
+        "pkgcontrib", "getSoftwarePackage",
+        "--id", "1", "--dry-run",
+    ])
+    assert code == 0, code
+
+    headers = json_mod.loads(capsys.readouterr().out)["request"]["headers"]
+    assert headers["x-community"] == "she"
+
+
+def test_dispatch_anonymous_still_emits_x_oed_headers(patched, monkeypatch, capsys):
+    """Anonymous service dispatch still emits identity/routing headers.
+
+    No Authorization (nothing stored), but x-source / x-target / x-community
+    go out: the gateway selects per-community backend credentials (e.g. the
+    pre-configured etherpad api-key map) from ``x-community`` even for
+    services that need no user token — without it anonymous ``etherpad
+    listPads`` returned 401.
+    """
 
     import json as _json
 
@@ -1549,6 +1578,31 @@ def test_dispatch_omits_x_oed_headers_when_no_token(patched, monkeypatch, capsys
 
     headers = _json.loads(capsys.readouterr().out)["request"]["headers"]
     assert "Authorization" not in headers
-    assert "x-oed-source" not in headers
-    assert "x-oed-target" not in headers
+    assert headers["x-source"] == "oed-cli"
+    assert headers["x-target"] == "pkgcontrib"
+    assert headers["x-community"] == "openeuler"
+
+
+def test_headers_emit_x_oed_only_for_named_services(monkeypatch):
+    """``_headers`` emits identity/routing headers whenever ``service_name``
+    is set (token or not); empty service_name (discovery / spec fetch —
+    public) stays header-free."""
+
+    from oed_cli.http import _headers
+
+    monkeypatch.setenv("OED_COMMUNITY", "openeuler")
+
+    # Anonymous service call: routing headers present, no Authorization.
+    anon = _headers(token=None, service_name="etherpad")
+    assert "Authorization" not in anon
+    assert anon["x-source"] == "oed-cli"
+    assert anon["x-target"] == "etherpad"
+    assert anon["x-community"] == "openeuler"
+
+    # Public (no service_name): no routing headers even with a token.
+    public = _headers(token="t", service_name="")
+    assert public["Authorization"] == "Bearer t"
+    assert "x-source" not in public
+    assert "x-target" not in public
+    assert "x-community" not in public
 
