@@ -758,7 +758,7 @@ PY
 # legacy ~/.gemini/antigravity/skills still works but is legacy), and
 # ~/.agents/skills — the cross-agent standard shared by OpenClaw, Kimi
 # Code, VS Code, Copilot CLI and Pi. Every supported client reads skills.
-skills_dirs_for() {
+skills_dir_for() {
   case "$1" in
     claude)     echo "$SKILLS_DIR" ;;
     dsh)        echo "${DSH_HOME:-$HOME/.dsh}/skills" ;;
@@ -954,7 +954,7 @@ main() {
   fi
 
   info "Target client(s): $(echo $clients | tr '\n' ' ')"
-  local d c skill_dirs
+  local c skill_dir
   if [ "$action" = "register" ]; then
     install_cli
     check_node
@@ -964,18 +964,19 @@ main() {
       # reads. cli-only promises not to touch any client configuration — and
       # ~/.claude/skills is Claude Code's turf — so it stays out of that path.
       if [ "$c" != "cli-only" ]; then
-        skill_dirs="$(skills_dirs_for "$c")"
-        if [ -z "$skill_dirs" ]; then
+        skill_dir="$(skills_dir_for "$c")"
+        if [ -z "$skill_dir" ]; then
           info "Client '$c' has no Agent-Skills directory — skipping skills (MCP registration is unaffected)."
         else
-          for d in $skill_dirs; do install_skills "$d"; done
+          install_skills "$skill_dir"
         fi
       fi
     done
   else
     for c in $clients; do
       do_unregister "$c"
-      for d in $(skills_dirs_for "$c"); do uninstall_skills "$d"; done
+      skill_dir="$(skills_dir_for "$c")"
+      if [ -n "$skill_dir" ]; then uninstall_skills "$skill_dir"; fi
     done
   fi
 
